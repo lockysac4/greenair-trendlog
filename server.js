@@ -2682,13 +2682,10 @@ function readRegister(
 
 /*
 ==================================================
-PLANKS CONCRETE - TWO REGISTER SIGNED 32-BIT READ
-ONLY IN4 / REGISTER 7490 + 7491 USES THIS PATH.
-AMBIENT AND ALL OTHER PLANKS POINTS KEEP THEIR
-ORIGINAL SINGLE-REGISTER READ METHOD.
+PLANKS FC03 MULTI-REGISTER READ
 ==================================================
 */
-function readPlanksConcrete32() {
+function readPlanksRegisterBlock(register, count) {
   return new Promise((resolve, reject) => {
     const transaction = nextTransactionId();
     const socket = new net.Socket();
@@ -2724,7 +2721,7 @@ function readPlanksConcrete32() {
     socket.once("connect", () => {
       clearTimeout(connectTimer);
       responseTimer = setTimeout(() => {
-        fail(new Error(`Modbus response timeout Unit ${UNIT_ID} Registers 7490-7491`));
+        fail(new Error(`Modbus response timeout Unit ${UNIT_ID} Register ${register} Count ${count}`));
       }, 5000);
 
       const request = Buffer.alloc(12);
@@ -2733,8 +2730,8 @@ function readPlanksConcrete32() {
       request.writeUInt16BE(6, 4);
       request[6] = UNIT_ID;
       request[7] = 3;
-      request.writeUInt16BE(7490, 8);
-      request.writeUInt16BE(2, 10);
+      request.writeUInt16BE(register, 8);
+      request.writeUInt16BE(count, 10);
       socket.write(request);
     });
 
@@ -2765,26 +2762,12 @@ function readPlanksConcrete32() {
       if ((functionCode & 0x80) !== 0) return fail(new Error(`Modbus exception ${pdu[1]}`));
       if (functionCode !== 3) return fail(new Error("Unexpected Modbus function"));
 
-      // FC03 response for two registers = function + byteCount + 4 data bytes.
-      if (pdu.length !== 6 || pdu[1] !== 4) {
-        return fail(new Error("Unexpected FC03 two-register response for Planks Concrete 7490-7491"));
+      const byteCount = count * 2;
+      if (pdu.length !== 2 + byteCount || pdu[1] !== byteCount) {
+        return fail(new Error(`Unexpected FC03 response for Register ${register} Count ${count}`));
       }
 
-      // T3000/Greenair format proven on greenair-live:
-      // T3000 stores this 32-bit point with the HIGH/sign word first.
-      // register 7490 = HIGH/sign word, register 7491 = LOW word.
-      const highWord = pdu.readUInt16BE(2);
-      const lowWord = pdu.readUInt16BE(4);
-      const unsigned32 = highWord * 65536 + lowWord;
-      const signedRaw = unsigned32 >= 0x80000000
-        ? unsigned32 - 0x100000000
-        : unsigned32;
-
-      succeed({
-        raw: signedRaw,
-        rawWords: [lowWord, highWord],
-        value: signedRaw / 1000
-      });
+      succeed(pdu.subarray(2));
     });
 
     socket.on("error", error => {
@@ -2797,6 +2780,43 @@ function readPlanksConcrete32() {
 
     socket.connect(BMS_PORT, BMS_HOST);
   });
+}
+
+async function readPlanksConcrete32() {
+  const words = await readPlanksRegisterBlock(7490, 2);
+  const raw = words.readInt32BE(0);
+  return { raw, rawWords: [words.readUInt16BE(2), words.readUInt16BE(0)], value: raw / 1000 };
+}
+
+let planksDiagnosticsInFlight;
+
+function readPlanksBoilerDiagnostics() {
+  if (planksDiagnosticsInFlight) return planksDiagnosticsInFlight;
+
+  planksDiagnosticsInFlight = Promise.allSettled([
+    readPlanksRegisterBlock(7484, 2),
+    readRegister(7101),
+    // Same VAR38–VAR44 address and scaling convention as Greenair Live diagnostics.
+    readPlanksRegisterBlock(8166, 14)
+  ]).then(([input, enable, variables]) => {
+    const points = {
+      IN1: input.status === "fulfilled" ? input.value.readInt32BE(0) / 1000 : null,
+      OUT1: enable.status === "fulfilled" ? enable.value : null
+    };
+
+    for (let number = 38; number <= 44; number++) {
+      points[`VAR${number}`] = variables.status === "fulfilled"
+        ? variables.value.readInt32BE((number - 38) * 4) / 1000
+        : null;
+    }
+
+    const available = Object.values(points).filter(Number.isFinite).length;
+    return { points, available, timestamp: new Date().toISOString() };
+  }).finally(() => {
+    planksDiagnosticsInFlight = undefined;
+  });
+
+  return planksDiagnosticsInFlight;
 }
 
 /*
@@ -11870,6 +11890,13 @@ h1{color:#1b5e20;margin-top:0}
 
 
       /* ADMIN-ONLY BOILER DIAGNOSTICS: READ ONLY */
+      if (url.pathname === "/api/boiler-diagnostics") {
+        if (authUser.role !== "master") return sendJson(response, { ok: false, error: "Master access required" }, 403);
+        if (request.method !== "GET") return sendJson(response, { ok: false, error: "Method not allowed" }, 405);
+        const diagnostics = await readPlanksBoilerDiagnostics();
+        return sendJson(response, diagnostics, diagnostics.available ? 200 : 502);
+      }
+
       if (url.pathname === "/boiler-diagnostics" || url.pathname === "/boiler-diagnostics.html") {
         if (request.method !== "GET" && request.method !== "HEAD") return sendJson(response,{ok:false,error:"Method not allowed"},405);
         if (authUser.role !== "master") return sendJson(response,{ok:false,error:"Master access required"},403);
