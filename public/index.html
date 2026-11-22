@@ -181,7 +181,7 @@ TOOLBAR
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
 
   gap: 7px;
 
@@ -200,7 +200,8 @@ TOOLBAR
 
 
 .toolbar select,
-.toolbar button {
+.toolbar button,
+.rotary-switch-link {
   height: 32px;
 
   border: 1px solid #c7c7c7;
@@ -286,6 +287,20 @@ TOOLBAR
   border-color: #ef6c00 !important;
   font-weight: 800;
   display: inline-block;
+}
+
+.boiler-links {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rotary-switch-link {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
 }
 
 .boiler-button:hover {
@@ -725,6 +740,7 @@ PRINT - ONE A3 LANDSCAPE PAGE
     margin: 0 !important;
 
     flex-wrap: nowrap !important;
+    align-items: center;
 
     overflow: hidden !important;
   }
@@ -752,7 +768,8 @@ PRINT - ONE A3 LANDSCAPE PAGE
   /* DON'T PRINT PRINT BUTTON */
 
   #printButton,
-  #pngButton {
+  #pngButton,
+  .rotary-switch-link {
     display: none !important;
   }
 
@@ -1188,13 +1205,19 @@ TOOLBAR
   T-Beams
 </button>
 
-<button
-  id="boilerControlButton"
-  class="boiler-button"
-  type="button"
->
-  Boiler Manual Control
-</button>
+<div class="boiler-links">
+  <button
+    id="boilerControlButton"
+    class="boiler-button"
+    type="button"
+  >
+    Boiler Manual Control
+  </button>
+
+  <a class="boiler-button rotary-switch-link" href="/boiler-control.html#planks-rotary-switch">
+    Planks Rotary Switch
+  </a>
+</div>
 
   <button
     id="userManagementButton"
