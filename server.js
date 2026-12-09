@@ -7003,6 +7003,27 @@ async function queryTBeamsHistory(
     ["2026-10-31T04:13:00.000Z", 23.75]
   ]);
 
+  // Display-only correction of short, implausible Ambient dips.
+  // Require nearby, stable measurements on both sides; preserve raw history.
+  const shortAmbientDips = new Map();
+  const samples = result.rows;
+  const readAmbient = row => row.ambient == null ? NaN : Number(row.ambient);
+  for (let i = 1; i < samples.length - 1;) {
+    if (!(readAmbient(samples[i]) <= 5)) { i++; continue; }
+    const start = i;
+    while (i < samples.length - 1 && readAmbient(samples[i]) <= 5) i++;
+    const left = samples[start - 1], right = samples[i];
+    const a = readAmbient(left), b = readAmbient(right);
+    const t0 = new Date(left.recorded_at).getTime();
+    const t1 = new Date(right.recorded_at).getTime();
+    if (i - start > 10 || !(a > 10 && a <= 60 && b > 10 && b <= 60) ||
+        Math.abs(a - b) > 5 || !(t1 > t0 && t1 - t0 <= 660000)) continue;
+    for (let j = start; j < i; j++) {
+      const t = new Date(samples[j].recorded_at).getTime();
+      if (t > t0 && t < t1) shortAmbientDips.set(j, Number((a + (b-a)*(t-t0)/(t1-t0)).toFixed(3)));
+    }
+  }
+
   return result.rows.map(
     (row, index, rows) => {
       const ambient =
@@ -7057,9 +7078,11 @@ async function queryTBeamsHistory(
       const displayAmbient =
         verifiedCorrection !== undefined
         ? verifiedCorrection
-        : isolatedZero
-          ? Number(((previousAmbient + nextAmbient) / 2).toFixed(3))
-          : ambient;
+        : shortAmbientDips.has(index)
+          ? shortAmbientDips.get(index)
+          : isolatedZero
+            ? Number(((previousAmbient + nextAmbient) / 2).toFixed(3))
+            : ambient;
 
       const ambientValid =
         Number.isFinite(displayAmbient) &&
