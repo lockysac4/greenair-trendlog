@@ -6010,12 +6010,13 @@ async function pollBms() {
     ) {
 
       if (
-        point.id ===
-        "in4"
+        point.id === "in1" || point.id === "in2" || point.id === "in4"
       ) {
 
-        const concrete =
-          await readPlanksConcrete32();
+        // Bravo temperatures are signed 32-bit millidegrees, not a low word.
+        const words = await readPlanksRegisterBlock(point.register - 1, 2);
+        const raw32 = words.readInt32BE(0);
+        const concrete = { raw: raw32, rawWords: [words.readUInt16BE(2), words.readUInt16BE(0)], value: raw32 / 1000 };
 
 
         results.push({
